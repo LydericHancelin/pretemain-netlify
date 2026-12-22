@@ -20,7 +20,7 @@ Après déploiement, ouvrir `https://VOTRE-SITE.netlify.app/.netlify/functions/h
 
 ## Limites de cette étape
 
-La maquette reste une démonstration côté navigateur. Cette étape n'ajoute pas encore de comptes, d'authentification, de base de données, de stockage distant des photos ni de synchronisation entre utilisateurs. Ne pas y saisir de données personnelles ou réelles.
+La maquette reste une démonstration côté navigateur. Le schéma PostgreSQL (`db/`, `netlify/database/migrations/`) et les règles métier (`server/`) existent, mais la maquette ne les utilise pas encore : il n'y a ni connexion, ni API, ni stockage distant des photos ni de synchronisation entre utilisateurs. Ne pas y saisir de données personnelles ou réelles.
 
 ## Suite envisagée
 
