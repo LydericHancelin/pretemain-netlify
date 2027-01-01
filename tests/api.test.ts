@@ -277,6 +277,23 @@ test("suppression de compte : mot de passe exigé, données et sessions effacée
   await a.json("POST", "/api/auth/login", { username: a.name, password: PASSWORD }, 401);
 });
 
+test("API des prêts : demande, acceptation, retour et droits", async () => {
+  const owner = await member();
+  const borrower = await member();
+  const item = await create(owner);
+  const proposal = await borrower.json("POST", "/api/exchanges", { itemId: item.id, type: "loan" }, 201);
+  assert.equal(proposal.exchange.recipientId, borrower.id);
+  assert.equal((await owner.json("GET", "/api/exchanges")).exchanges.length, 1);
+  await borrower.json("PATCH", "/api/exchanges/" + proposal.exchange.id, { action: "accept" }, 403);
+  await owner.json("PATCH", "/api/exchanges/" + proposal.exchange.id, { action: "accept" }, 403);
+  await borrower.json("PATCH", "/api/exchanges/" + proposal.exchange.id, { action: "decline" });
+  const second = await owner.json("POST", "/api/exchanges", { itemId: item.id, type: "loan", recipientId: borrower.id }, 201);
+  await borrower.json("PATCH", "/api/exchanges/" + second.exchange.id, { action: "accept" });
+  await borrower.json("PATCH", "/api/exchanges/" + second.exchange.id, { action: "return" }, 403);
+  await owner.json("PATCH", "/api/exchanges/" + second.exchange.id, { action: "return" });
+  assert.equal((await borrower.json("GET", "/api/exchanges")).exchanges[0].status, "completed");
+});
+
 test("chaque valeur de la base a un libellé français", async () => {
   const path = "../public/labels.js";
   const labels = await import(path);
