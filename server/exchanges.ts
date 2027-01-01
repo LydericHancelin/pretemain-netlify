@@ -5,7 +5,6 @@ import { exchanges, items, users } from "../db/schema.js";
 import {
   AppError,
   isParty,
-  lockVisibleItem,
   openExchanges,
   recordEvent,
   transaction,
@@ -23,7 +22,8 @@ export type ProposalInput = {
 
 export async function proposeExchange(db: Db, actorId: string, input: ProposalInput) {
   return transaction(db, async (tx) => {
-    const item = await lockVisibleItem(tx, actorId, input.itemId);
+    const [item] = await tx.select().from(items).where(eq(items.id, input.itemId)).for("update");
+    if (!item) throw new AppError("not_found", "Objet introuvable.");
     if (item.archivedAt || !item.ownerId) throw new AppError("conflict", "Cet objet est archivé.");
     if (!item.isAvailable) throw new AppError("conflict", "Cet objet n’est pas disponible pour un prêt.");
 
