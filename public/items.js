@@ -138,7 +138,28 @@ async function openItem(id, me, refresh) {
       <button type="button" class="btn" data-status>${item.isAvailable ? "Rendre indisponible" : "Rendre disponible"}</button>
       <button type="button" class="btn primary" data-edit>Modifier</button>
     </div>`}`);
-  if (!mine) return;
+  if (!mine) {
+    if (item.isAvailable) {
+      const requestButton = document.createElement("button");
+      requestButton.type = "button";
+      requestButton.className = "btn primary";
+      requestButton.textContent = "Demander à emprunter";
+      requestButton.addEventListener("click", async () => {
+        requestButton.disabled = true;
+        try {
+          await api("POST", "exchanges", { itemId: item.id, type: "loan" });
+          closeDialog();
+          toast("Demande de prêt envoyée.");
+          refresh();
+        } catch (error) {
+          requestButton.disabled = false;
+          toast(error.message);
+        }
+      });
+      dialog.querySelector(".gallery").after(requestButton);
+    }
+    return;
+  }
   $("[data-edit]", dialog).addEventListener("click", () => editItem(item, refresh));
   $("[data-delete]", dialog).addEventListener("click", () => confirmDelete(item, refresh));
   $("[data-status]", dialog).addEventListener("click", async (event) => {
