@@ -170,7 +170,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   .brand { padding: 0; }
   .brand img { width: 34px; height: 34px; }
   .nav {
-    position: fixed; z-index: 5; inset: auto 0 0; grid-template-columns: repeat(4, 1fr); gap: 2px;
+    position: fixed; z-index: 5; inset: auto 0 0; grid-template-columns: repeat(5, 1fr); gap: 2px;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line);
   }
   .nav a { flex-direction: column; gap: 2px; padding: 7px 2px; font-size: 0.75rem; text-align: center; line-height: 1.2; }
@@ -192,3 +192,8 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   .actions .btn { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.loan-list { display:grid; gap:14px; padding:0; list-style:none; }
+.loan-top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.loan-top h2 { margin:0; font-size:1.08rem; }
+.loan-list .panel { margin:0; }
