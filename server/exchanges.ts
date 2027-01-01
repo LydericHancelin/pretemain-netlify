@@ -88,6 +88,7 @@ export async function acceptExchange(db: Db, actorId: string, exchangeId: string
     // Heure lue après l'obtention du verrou : now() daterait du début de la transaction.
     const now = sql`statement_timestamp()`;
     const isGift = exchange.type === "gift";
+    if (!isGift) await tx.update(items).set({ isAvailable: false, updatedAt: now }).where(eq(items.id, item.id));
     if (isGift) {
       await tx
         .update(exchanges)
@@ -148,6 +149,7 @@ export async function confirmReturn(db: Db, actorId: string, exchangeId: string)
     if (exchange.type !== "loan" || exchange.status !== "active") {
       throw new AppError("conflict", "Ce prêt n'est pas en cours.");
     }
+    await tx.update(items).set({ isAvailable: true, updatedAt: sql.raw("statement_timestamp()") }).where(eq(items.id, item.id));
     const [updated] = await tx
       .update(exchanges)
       .set({ status: "completed", endedAt: sql`statement_timestamp()` })
