@@ -105,7 +105,7 @@ async function myLoans(main) {
       <p class="muted">Proposé le ${new Date(exchange.proposedAt).toLocaleDateString("fr-FR")}${exchange.dueDate ? " · Retour prévu le " + new Date(exchange.dueDate + "T12:00:00").toLocaleDateString("fr-FR") : ""}</p>
       ${exchange.note ? html`<p>${exchange.note}</p>` : ""}
       <div class="actions">
-        ${pending && !owner && exchange.initiatorId !== me.id ? html`<button class="btn primary" data-action="accept" data-id="${exchange.id}">Accepter</button><button class="btn" data-action="decline" data-id="${exchange.id}">Refuser</button>` : ""}
+        ${pending && exchange.initiatorId !== me.id ? html`<button class="btn primary" data-action="accept" data-id="${exchange.id}">Accepter</button><button class="btn" data-action="decline" data-id="${exchange.id}">Refuser</button>` : ""}
         ${pending && exchange.initiatorId === me.id ? html`<button class="btn" data-action="decline" data-id="${exchange.id}">Retirer ma demande</button>` : ""}
         ${active && owner ? html`<button class="btn primary" data-action="return" data-id="${exchange.id}">Confirmer le retour</button>` : ""}
       </div>
