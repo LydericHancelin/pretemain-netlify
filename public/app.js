@@ -11,6 +11,7 @@ const PAGES = [
   { path: "", label: "Explorer", show: explore, icon: icon(html`<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>`) },
   { path: "ma-garde-robe", label: "Ma garde-robe", show: myWardrobe, icon: icon(html`<path d="M12 8a2.5 2.5 0 1 0-2.5-2.5M12 8v2l8.5 6a1.5 1.5 0 0 1-.9 2.7H4.4a1.5 1.5 0 0 1-.9-2.7L12 10"/>`) },
   { path: "garde-robes", label: "Garde-robes", show: wardrobes, icon: icon(html`<rect x="4" y="3" width="16" height="16" rx="2"/><path d="M12 3v16M9 10v2M15 10v2M7 19v2M17 19v2"/>`) },
+  { path: "mes-prets", label: "Mes prêts", show: myLoans, icon: icon(html`<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`) },
   { path: "compte", label: "Mon compte", show: account, icon: icon(html`<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/>`) },
 ];
 const brand = (tagline) => html`<a class="brand" href="#/"><img src="/icon.svg" alt=""><span><b>Prêtemain</b><small>${tagline}</small></span></a>`;
@@ -81,6 +82,48 @@ async function wardrobes(main, id) {
     <span class="avatar" aria-hidden="true">${[...w.username][0].toUpperCase()}</span>
     <span><b>${w.username}${w.id === me.id && " (vous)"}</b><span class="small muted">${w.itemCount ? `${w.itemCount} objet${w.itemCount > 1 ? "s" : ""}, dont ${w.availableCount} disponible${w.availableCount > 1 ? "s" : ""}` : "Aucun objet"}</span></span></a></li>`;
   mount(main, html`${pageHead("Garde-robes", "Choisissez une personne pour voir ses objets.")}<ul class="people">${list.map(person)}</ul>`);
+}
+
+
+async function myLoans(main) {
+  mount(main, html`<p class="loading" role="status">Chargement…</p>`);
+  let exchanges;
+  try {
+    ({ exchanges } = await api("GET", "exchanges"));
+  } catch (error) {
+    return mount(main, html`<p class="error" role="alert">${error.message}</p>`);
+  }
+  const labels = { pending: "En attente", active: "En cours", declined: "Refusé / retiré", completed: "Terminé" };
+  const render = () => mount(main, html`${pageHead("Mes prêts", "Demandes reçues, prêts en cours et historique.")}${exchanges.length ? html`<ul class="loan-list">${exchanges.map((exchange) => {
+    const owner = exchange.ownerId === me.id;
+    const other = owner ? exchange.recipientUsername : exchange.ownerUsername;
+    const pending = exchange.status === "pending";
+    const active = exchange.status === "active";
+    return html`<li class="panel">
+      <div class="loan-top"><h2>${exchange.itemName}</h2><span class="pill ${active ? "off" : ""}">${labels[exchange.status]}</span></div>
+      <p>${owner ? "Destinataire" : "Propriétaire"} : <b>${other || "Compte supprimé"}</b></p>
+      <p class="muted">Proposé le ${new Date(exchange.proposedAt).toLocaleDateString("fr-FR")}${exchange.dueDate ? " · Retour prévu le " + new Date(exchange.dueDate + "T12:00:00").toLocaleDateString("fr-FR") : ""}</p>
+      ${exchange.note ? html`<p>${exchange.note}</p>` : ""}
+      <div class="actions">
+        ${pending && !owner && exchange.initiatorId !== me.id ? html`<button class="btn primary" data-action="accept" data-id="${exchange.id}">Accepter</button><button class="btn" data-action="decline" data-id="${exchange.id}">Refuser</button>` : ""}
+        ${pending && exchange.initiatorId === me.id ? html`<button class="btn" data-action="decline" data-id="${exchange.id}">Retirer ma demande</button>` : ""}
+        ${active && owner ? html`<button class="btn primary" data-action="return" data-id="${exchange.id}">Confirmer le retour</button>` : ""}
+      </div>
+    </li>`;
+  })}</ul>` : html`<div class="empty"><h2>Aucun prêt pour le moment</h2><p>Vous retrouverez ici vos demandes et vos prêts en cours.</p></div>`}`);
+  };
+  render();
+  main.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await api("PATCH", `exchanges/${button.dataset.id}`, { action: button.dataset.action });
+      toast(button.dataset.action === "accept" ? "Prêt accepté." : button.dataset.action === "return" ? "Retour confirmé." : "Demande refusée ou retirée.");
+      ({ exchanges } = await api("GET", "exchanges"));
+      render();
+    } catch (error) { button.disabled = false; toast(error.message); }
+  });
 }
 
 function account(main) {
