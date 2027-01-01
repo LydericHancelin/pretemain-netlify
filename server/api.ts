@@ -2,6 +2,8 @@ import type { Db } from "../db/index.js";
 import { ageRange, itemCategory, itemCondition } from "../db/schema.js";
 import { AppError, type AppErrorCode } from "./core.js";
 import type { ItemInput } from "./items.js";
+import { acceptExchange, confirmReturn, declineExchange, proposeExchange } from "./exchanges.js";
+import { listLoans } from "./loans.js";
 import { imageType, type PhotoStore } from "./photos.js";
 import { createSession, deleteSession, expiredCookie, findSessionUser, readToken, sessionCookie } from "./sessions.js";
 import { deleteAccount, registerUser, verifyCredentials } from "./users.js";
@@ -95,6 +97,22 @@ async function route(req: Request, { db, photos }: Services): Promise<Response> 
     case "DELETE items/:id":
       await wardrobes.deleteItem(db, photos, user.id, uuid(id));
       return json({ ok: true });
+    case "GET loans":
+      return json({ loans: await listLoans(db, user.id) });
+    case "POST loans": {
+      const { itemId, borrowerId } = await readJson(req);
+      // Sans `borrowerId`, la personne connectée demande l'objet pour elle-même.
+      const recipientId = borrowerId === undefined ? undefined : uuid(String(borrowerId));
+      const loan = { itemId: uuid(String(itemId)), type: "loan", recipientId } as const;
+      const { id: loanId } = await proposeExchange(db, user.id, loan, "everyone");
+      return json({ id: loanId }, 201);
+    }
+    case "PATCH loans/:id": {
+      const { action: step } = await readJson(req);
+      const steps = { accept: acceptExchange, decline: declineExchange, return: confirmReturn };
+      const { status } = await steps[oneOf(["accept", "decline", "return"], step, "Action invalide.")](db, user.id, uuid(id));
+      return json({ status });
+    }
     case "GET photos/:id": {
       const data = await photos.get(await wardrobes.findPhotoKey(db, uuid(id)));
       const type = data && imageType(data);

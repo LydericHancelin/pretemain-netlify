@@ -7,6 +7,8 @@ Application web où chaque personne tient sa garde-robe d'objets et de vêtement
 - Un compte demande un pseudonyme et un mot de passe. Ni e-mail, ni nom réel.
 - Toute personne connectée voit toutes les garde-robes. Sans connexion, rien n'est visible.
 - Seul le propriétaire crée, modifie ou supprime ses objets.
+- Un objet se prête sur demande d'un membre ou sur proposition du propriétaire ; l'autre personne accepte ou refuse. Une seule demande ou un seul prêt à la fois par objet. Seul le propriétaire confirme le retour.
+- Tous les membres voient qui emprunte un objet prêté. Une demande en attente ne révèle pas son auteur aux autres.
 - Un objet a un nom, de 1 à 5 photos, une catégorie, une taille, une tranche d'âge, un état, un statut, et une description facultative.
 
 Sans e-mail, un mot de passe oublié ne peut pas être récupéré.
@@ -17,7 +19,7 @@ Sans e-mail, un mot de passe oublié ne peut pas être récupéré.
 | --- | --- |
 | `public/` | Interface, **seul dossier mis en ligne**. JavaScript natif, sans étape de build. |
 | `netlify/functions/` | Points d'entrée : `api` (toute l'API), `auth` (connexion et inscription, limitées à 20 essais par minute et par adresse IP), `health`. |
-| `server/` | Règles métier. `api.ts` traite les requêtes, `wardrobes.ts` les garde-robes, `sessions.ts` les sessions, `photos.ts` le stockage. |
+| `server/` | Règles métier. `api.ts` traite les requêtes, `wardrobes.ts` les garde-robes, `exchanges.ts` et `loans.ts` les prêts, `sessions.ts` les sessions, `photos.ts` le stockage. |
 | `db/` et `netlify/database/migrations/` | Schéma PostgreSQL et migrations, appliquées par Netlify au déploiement. |
 | `tests/` | Tests des règles métier et de l'API à plusieurs utilisateurs. |
 | `docs/maquette-v2.html` | Maquette d'origine, pour référence. |
@@ -26,9 +28,9 @@ Sans e-mail, un mot de passe oublié ne peut pas être récupéré.
 
 **Photos** : réduites dans le navigateur, ce qui retire aussi la position GPS, puis enregistrées dans Netlify Blobs. Elles ne sont servies qu'aux personnes connectées. Les prévisualisations écrivent dans un espace séparé et ne touchent jamais aux photos de production.
 
-## Réintroduire les cercles et les prêts
+## Réintroduire les cercles et les dons
 
-Les tables et les règles des cercles, invitations, commentaires, prêts et dons sont conservées et testées (`server/circles.ts`, `server/exchanges.ts`), mais aucune route ne les expose. Pour revenir aux cercles, remplacer la règle de lecture `isListed` de `server/wardrobes.ts` par `canViewItem` (`server/core.ts`). Les objets créés d'ici là n'ont pas de cercle : ils deviendront privés jusqu'à ce que leur propriétaire les partage.
+Les tables et les règles des cercles, invitations, commentaires et dons sont conservées et testées (`server/circles.ts`, `server/exchanges.ts`), mais aucune route ne les expose. Pour revenir aux cercles, remplacer la règle de lecture `isListed` de `server/wardrobes.ts` par `canViewItem` (`server/core.ts`), et retirer `"everyone"` de l'appel à `proposeExchange` dans `server/api.ts`. Les objets créés d'ici là n'ont pas de cercle : ils deviendront privés jusqu'à ce que leur propriétaire les partage.
 
 ## Développement
 

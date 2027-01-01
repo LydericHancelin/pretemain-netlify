@@ -7,9 +7,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, isNull, notInArray, sql, type SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/index.js";
 import { exchanges, itemPhotos, items, users } from "../db/schema.js";
-import { AppError, assertNoOpenExchange, itemNotFound, lockOwnedItem, transaction } from "./core.js";
+import { AppError, assertNoOpenExchange, isOpen, itemNotFound, lockOwnedItem, transaction } from "./core.js";
 import { archiveItem, createItem, updateItem, type ItemInput } from "./items.js";
 import { imageType, type PhotoStore } from "./photos.js";
 
@@ -19,6 +20,12 @@ export const MAX_PHOTOS = 5;
 export const MAX_PHOTO_BYTES = 800_000;
 
 const isListed = isNull(items.archivedAt);
+
+/** Prêt en attente ou en cours : un index unique garantit qu'il y en a au plus un par objet. */
+const openLoan = and(eq(exchanges.itemId, items.id), eq(exchanges.type, "loan"), isOpen);
+const borrower = alias(users, "borrower");
+const isOnLoan = sql`exists (select 1 from ${exchanges} where ${exchanges.itemId} = ${items.id} and ${exchanges.type} = 'loan' and ${exchanges.status} = 'active')`;
+const isBorrowable = sql<boolean>`(${items.isAvailable} and not ${isOnLoan})`;
 
 const columns = {
   id: items.id,
@@ -31,6 +38,9 @@ const columns = {
   isAvailable: items.isAvailable,
   ownerId: users.id,
   owner: users.username,
+  loanStatus: exchanges.status,
+  // L'emprunteur n'est montré qu'une fois le prêt accepté : une demande en attente reste entre les deux personnes.
+  borrower: sql<string | null>`case when ${exchanges.status} = 'active' then ${borrower.username} end`,
 };
 
 export type ItemFilters = {
@@ -64,7 +74,7 @@ export async function listItems(db: Db, filters: ItemFilters) {
     filters.recommendedAge ? eq(items.recommendedAge, filters.recommendedAge) : undefined,
     filters.condition ? eq(items.condition, filters.condition) : undefined,
     filters.size ? sql`lower(${items.size}) = lower(${filters.size})` : undefined,
-    filters.isAvailable === undefined ? undefined : eq(items.isAvailable, filters.isAvailable),
+    filters.isAvailable === undefined ? undefined : sql`${isBorrowable} = ${filters.isAvailable}`,
     ...words.map((word) => sql`${searchable} like ${`%${foldWord(word)}%`}`),
   );
   const [{ total }] = await db
@@ -76,6 +86,8 @@ export async function listItems(db: Db, filters: ItemFilters) {
     .select(columns)
     .from(items)
     .innerJoin(users, eq(users.id, items.ownerId))
+    .leftJoin(exchanges, openLoan)
+    .leftJoin(borrower, eq(borrower.id, exchanges.recipientId))
     .where(where)
     .orderBy(desc(items.createdAt), asc(items.id))
     .limit(PAGE_SIZE)
@@ -102,6 +114,8 @@ export async function getListedItem(db: Db, itemId: string) {
     .select(columns)
     .from(items)
     .innerJoin(users, eq(users.id, items.ownerId))
+    .leftJoin(exchanges, openLoan)
+    .leftJoin(borrower, eq(borrower.id, exchanges.recipientId))
     .where(and(eq(items.id, itemId), isListed));
   if (!rows[0]) throw itemNotFound();
   return (await withPhotos(db, rows))[0];
@@ -123,7 +137,7 @@ export async function listWardrobes(db: Db) {
       id: users.id,
       username: users.username,
       itemCount: count(items.id),
-      availableCount: sql<number>`count(${items.id}) filter (where ${items.isAvailable})`.mapWith(Number),
+      availableCount: sql<number>`count(${items.id}) filter (where ${isBorrowable})`.mapWith(Number),
     })
     .from(users)
     .leftJoin(items, and(eq(items.ownerId, users.id), isListed))
@@ -213,22 +227,23 @@ export async function setAvailability(db: Db, actorId: string, itemId: string, i
   return getListedItem(db, itemId);
 }
 
-/** Efface l'objet et ses photos. S'il a un jour un historique d'échanges, il est seulement archivé. */
+/** Efface l'objet et ses photos. S'il a un historique de prêts, seul son nom est conservé, archivé. */
 export async function deleteItem(db: Db, store: PhotoStore, actorId: string, itemId: string) {
   await assertOwner(db, actorId, itemId);
   const keys = await transaction(db, async (tx) => {
     await lockOwnedItem(tx, actorId, itemId);
     await assertNoOpenExchange(tx, itemId);
     const [past] = await tx.select({ id: exchanges.id }).from(exchanges).where(eq(exchanges.itemId, itemId)).limit(1);
-    if (past) {
-      await archiveItem(tx, actorId, itemId);
-      return [];
-    }
     const photos = await tx
       .delete(itemPhotos)
       .where(eq(itemPhotos.itemId, itemId))
       .returning({ key: itemPhotos.storageKey });
-    await tx.delete(items).where(eq(items.id, itemId));
+    if (past) {
+      await updateItem(tx, actorId, itemId, { description: "" });
+      await archiveItem(tx, actorId, itemId);
+    } else {
+      await tx.delete(items).where(eq(items.id, itemId));
+    }
     return photos.map((photo) => photo.key);
   });
   await removeFiles(store, keys);

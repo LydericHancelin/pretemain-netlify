@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { circleMembers, exchanges, items } from "../db/schema.js";
 import {
   AppError,
   isParty,
+  itemNotFound,
   lockVisibleItem,
   openExchanges,
   recordEvent,
@@ -20,9 +21,21 @@ export type ProposalInput = {
   note?: string;
 };
 
-export async function proposeExchange(db: Db, actorId: string, input: ProposalInput) {
+/**
+ * `reach` : « circles » réserve l'échange aux membres d'un cercle commun ;
+ * « everyone » suit la règle des garde-robes ouvertes, où tout le monde voit tout.
+ */
+export async function proposeExchange(
+  db: Db,
+  actorId: string,
+  input: ProposalInput,
+  reach: "circles" | "everyone" = "circles",
+) {
   return transaction(db, async (tx) => {
-    const item = await lockVisibleItem(tx, actorId, input.itemId);
+    const item =
+      reach === "circles"
+        ? await lockVisibleItem(tx, actorId, input.itemId)
+        : await lockListedItem(tx, input.itemId);
     if (item.archivedAt || !item.ownerId) throw new AppError("conflict", "Cet objet est archivé.");
 
     const recipientId = item.ownerId === actorId ? input.recipientId : actorId;
@@ -42,7 +55,10 @@ export async function proposeExchange(db: Db, actorId: string, input: ProposalIn
     if (loan && loan.recipientId !== recipientId) {
       throw new AppError("conflict", "Un objet prêté ne peut être donné qu'à la personne qui l'emprunte.");
     }
-    if (!loan) await assertReachable(tx, item, recipientId);
+    if (actorId !== item.ownerId && !item.isAvailable) {
+      throw new AppError("conflict", "Cet objet est indisponible.");
+    }
+    if (!loan && reach === "circles") await assertReachable(tx, item, recipientId);
 
     const [exchange] = await tx
       .insert(exchanges)
@@ -60,6 +76,16 @@ export async function proposeExchange(db: Db, actorId: string, input: ProposalIn
     await recordEvent(tx, `${input.type}_proposed`, item.id, actorId, exchange.id);
     return exchange;
   });
+}
+
+async function lockListedItem(tx: Db, itemId: string) {
+  const [item] = await tx
+    .select()
+    .from(items)
+    .where(and(eq(items.id, itemId), isNull(items.archivedAt)))
+    .for("update");
+  if (!item) throw itemNotFound();
+  return item;
 }
 
 /** Objet partagé : membre de son cercle. Objet privé : au moins un cercle commun avec le propriétaire. */

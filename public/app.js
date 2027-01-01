@@ -1,6 +1,7 @@
 /** Démarrage, connexion et pages. L'adresse après « # » désigne la page affichée. */
 import { api } from "./api.js";
 import { editItem, showItems } from "./items.js";
+import { refreshBadge, showLoans } from "./loans.js";
 import { $, closeDialog, html, mount, onSubmit, toast } from "./ui.js";
 
 const root = $("#app");
@@ -11,6 +12,7 @@ const PAGES = [
   { path: "", label: "Explorer", show: explore, icon: icon(html`<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>`) },
   { path: "ma-garde-robe", label: "Ma garde-robe", show: myWardrobe, icon: icon(html`<path d="M12 8a2.5 2.5 0 1 0-2.5-2.5M12 8v2l8.5 6a1.5 1.5 0 0 1-.9 2.7H4.4a1.5 1.5 0 0 1-.9-2.7L12 10"/>`) },
   { path: "garde-robes", label: "Garde-robes", show: wardrobes, icon: icon(html`<rect x="4" y="3" width="16" height="16" rx="2"/><path d="M12 3v16M9 10v2M15 10v2M7 19v2M17 19v2"/>`) },
+  { path: "mes-prets", label: "Mes prêts", show: myLoans, icon: icon(html`<path d="M4 8h15l-4-4M20 16H5l4 4"/>`) },
   { path: "compte", label: "Mon compte", show: account, icon: icon(html`<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/>`) },
 ];
 const brand = (tagline) => html`<a class="brand" href="#/"><img src="/icon.svg" alt=""><span><b>Prêtemain</b><small>${tagline}</small></span></a>`;
@@ -23,12 +25,13 @@ function show() {
   document.title = `${page.label} · Prêtemain`;
   mount(root, html`<div class="shell">
     <header class="sidebar">${brand("Les objets circulent")}
-      <nav class="nav" aria-label="Navigation principale">${PAGES.map((p) => html`<a href="#/${p.path}" ${p === page && html`aria-current="page"`}>${p.icon}${p.label}</a>`)}</nav>
+      <nav class="nav" aria-label="Navigation principale">${PAGES.map((p) => html`<a href="#/${p.path}" ${p === page && html`aria-current="page"`}>${p.icon}${p.label}${p.show === myLoans && html`<span id="loans-badge" class="badge" hidden></span>`}</a>`)}</nav>
     </header>
     <main class="content"></main>
   </div>`);
   scrollTo(0, 0);
   page.show($("main", root), id);
+  if (page.show !== myLoans) refreshBadge(me);
 }
 
 const pageHead = (title, subtitle, action) => html`<div class="pagehead"><div><h1>${title}</h1><p>${subtitle}</p></div>${action}</div>`;
@@ -83,10 +86,15 @@ async function wardrobes(main, id) {
   mount(main, html`${pageHead("Garde-robes", "Choisissez une personne pour voir ses objets.")}<ul class="people">${list.map(person)}</ul>`);
 }
 
+function myLoans(main) {
+  mount(main, html`${pageHead("Mes prêts", "Répondez aux demandes et suivez les objets qui circulent.")}<div><p class="muted" role="status">Chargement…</p></div>`);
+  showLoans(main.lastElementChild, me);
+}
+
 function account(main) {
   mount(main, html`${pageHead("Mon compte", `Votre pseudonyme : ${me.username}`)}
     <section class="panel"><h2>Vos données</h2>
-      <p>Prêtemain conserve votre pseudonyme, une empreinte de votre mot de passe et vos objets. Aucun e-mail ni nom réel.</p>
+      <p>Prêtemain conserve votre pseudonyme, une empreinte de votre mot de passe, vos objets et vos prêts. Aucun e-mail ni nom réel.</p>
       <button type="button" class="btn" data-logout>Se déconnecter</button></section>
     <section class="panel"><h2>Supprimer mon compte</h2>
       <p>Votre compte, vos objets et vos photos seront effacés définitivement.</p>

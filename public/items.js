@@ -1,19 +1,22 @@
 /** Liste filtrable, fiche détaillée et formulaire d'un objet. */
 import { api, compressPhoto } from "./api.js";
+import { offerLoan, requestLoan } from "./loans.js";
 import { AGES, CATEGORIES, CONDITIONS } from "./labels.js";
 import { $, closeDialog, dialogHead, html, mount, onSubmit, openDialog, toast } from "./ui.js";
 
 const MAX_PHOTOS = 5;
 const photoUrl = (id) => `/api/photos/${id}`;
 const pill = (item) =>
-  item.isAvailable ? html`<span class="pill">Disponible</span>` : html`<span class="pill off">Indisponible</span>`;
+  item.loanStatus === "active" ? html`<span class="pill loan-pill">Prêté à ${item.borrower}</span>`
+  : item.loanStatus === "pending" ? html`<span class="pill loan-pill">Demande en cours</span>`
+  : item.isAvailable ? html`<span class="pill">Disponible</span>` : html`<span class="pill off">Indisponible</span>`;
 const options = (labels, selected) =>
   Object.entries(labels).map(
     ([value, label]) => html`<option value="${value}" ${value === selected && html`selected`}>${label}</option>`,
   );
 const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
 
-const card = (item, me, showOwner) => html`<li><button type="button" class="card ${!item.isAvailable && "off"}" data-item="${item.id}">
+const card = (item, me, showOwner) => html`<li><button type="button" class="card ${(!item.isAvailable || item.loanStatus === "active") && "off"}" data-item="${item.id}">
   <img class="photo" src="${photoUrl(item.photos[0])}" alt="" loading="lazy">
   <span class="card-body">
     <b>${item.name}</b>
@@ -133,15 +136,21 @@ async function openItem(id, me, refresh) {
       <div><dt>État</dt><dd>${CONDITIONS[item.condition]}</dd></div>
     </dl>
     ${item.description && html`<p class="description">${item.description}</p>`}
+    ${!mine && !item.loanStatus && item.isAvailable && html`<div class="actions"><button type="button" class="btn primary" data-request>Demander à emprunter</button></div>`}
     ${mine && html`<div class="actions">
-      <button type="button" class="btn danger" data-delete>Supprimer</button>
+      ${item.loanStatus
+        ? html`<a class="btn" href="#/mes-prets" data-close>Gérer le prêt</a>`
+        : html`<button type="button" class="btn danger" data-delete>Supprimer</button>
       <button type="button" class="btn" data-status>${item.isAvailable ? "Rendre indisponible" : "Rendre disponible"}</button>
+      <button type="button" class="btn" data-offer>Proposer un prêt</button>`}
       <button type="button" class="btn primary" data-edit>Modifier</button>
     </div>`}`);
+  $("[data-request]", dialog)?.addEventListener("click", () => requestLoan(item, refresh));
   if (!mine) return;
   $("[data-edit]", dialog).addEventListener("click", () => editItem(item, refresh));
-  $("[data-delete]", dialog).addEventListener("click", () => confirmDelete(item, refresh));
-  $("[data-status]", dialog).addEventListener("click", async (event) => {
+  $("[data-offer]", dialog)?.addEventListener("click", () => offerLoan(item, me, refresh));
+  $("[data-delete]", dialog)?.addEventListener("click", () => confirmDelete(item, refresh));
+  $("[data-status]", dialog)?.addEventListener("click", async (event) => {
     event.currentTarget.disabled = true;
     try {
       await api("PATCH", `items/${item.id}`, { isAvailable: !item.isAvailable });
@@ -156,7 +165,7 @@ async function openItem(id, me, refresh) {
 
 function confirmDelete(item, refresh) {
   const dialog = openDialog(html`${dialogHead("Supprimer cet objet ?")}
-    <form><p>« ${item.name} » et ses photos seront effacés définitivement.</p>
+    <form><p>« ${item.name} » et ses photos seront effacés définitivement. Si l'objet a déjà fait l'objet d'une demande, son nom restera dans l'historique des prêts.</p>
       <p class="error" role="alert"></p>
       <div class="actions"><button type="button" class="btn" data-close>Annuler</button><button type="submit" class="btn danger primary">Supprimer</button></div>
     </form>`);

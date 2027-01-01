@@ -284,3 +284,85 @@ test("chaque valeur de la base a un libellé français", async () => {
   assert.deepEqual(Object.keys(labels.AGES), s.ageRange.enumValues);
   assert.deepEqual(Object.keys(labels.CONDITIONS), s.itemCondition.enumValues);
 });
+
+const ask = async (who: Browser, itemId: string, borrowerId?: string, status = 201) =>
+  (await who.json("POST", "/api/loans", { itemId, borrowerId }, status)).id;
+const act = (who: Browser, loanId: string, action: string, status = 200) =>
+  who.json("PATCH", `/api/loans/${loanId}`, { action }, status);
+const loansOf = async (who: Browser) => (await who.json("GET", "/api/loans")).loans;
+
+test("demande d'emprunt : acceptation, suivi, retour, historique", async () => {
+  const [a, b, c] = [await member(), await member(), await member()];
+  const item = await create(a);
+  const loan = await ask(b, item.id);
+  const view = async () => {
+    const { loanStatus, borrower } = (await c.json("GET", `/api/items/${item.id}`)).item;
+    return [loanStatus, borrower];
+  };
+  assert.deepEqual(await view(), ["pending", null], "le demandeur n'est pas révélé aux autres");
+  await ask(c, item.id, undefined, 409);
+  await act(b, loan, "accept", 403);
+  for (const step of ["accept", "decline", "return"]) await act(c, loan, step, 404);
+  await act(a, loan, "return", 409);
+
+  await act(a, loan, "accept");
+  assert.deepEqual(await view(), ["active", b.name]);
+  await ask(c, item.id, undefined, 409);
+  await ask(a, item.id, c.id, 409);
+  await a.json("DELETE", `/api/items/${item.id}`, undefined, 409);
+  const count = async (status: string) => (await c.json("GET", `/api/items?owner=${a.id}&status=${status}`)).total;
+  assert.deepEqual([await count("available"), await count("unavailable")], [0, 1]);
+  const wardrobe = (await c.json("GET", "/api/wardrobes")).wardrobes.find((w: { id: string }) => w.id === a.id);
+  assert.deepEqual([wardrobe.itemCount, wardrobe.availableCount], [1, 0]);
+
+  await act(b, loan, "return", 403);
+  await act(a, loan, "return");
+  await act(a, loan, "return", 409);
+  assert.deepEqual(await view(), [null, null]);
+  for (const party of [a, b]) {
+    const [row, ...others] = await loansOf(party);
+    assert.deepEqual([row.status, row.owner, row.borrower, others.length], ["completed", a.name, b.name, 0]);
+  }
+  assert.deepEqual(await loansOf(c), []);
+
+  // L'objet est effacé avec ses photos, mais le prêt reste dans l'historique des deux.
+  const before = files.size;
+  await a.json("DELETE", `/api/items/${item.id}`);
+  assert.equal(files.size, before - 1);
+  await b.json("GET", `/api/items/${item.id}`, undefined, 404);
+  await ask(b, item.id, undefined, 404);
+  assert.equal((await loansOf(b))[0].itemName, "Manteau");
+});
+
+test("proposition de prêt : refus, retrait, acceptation par le destinataire seul", async () => {
+  const [a, b, c] = [await member(), await member(), await member()];
+  const item = await create(a);
+  const refused = await ask(a, item.id, b.id);
+  await act(a, refused, "accept", 403);
+  await act(c, refused, "decline", 404);
+  await act(b, refused, "decline");
+  await act(b, refused, "accept", 409);
+  const withdrawn = await ask(a, item.id, b.id);
+  await act(a, withdrawn, "decline");
+  assert.deepEqual(
+    (await loansOf(b)).map((l: { status: string; withdrawn: boolean }) => [l.status, l.withdrawn]),
+    [["declined", true], ["declined", false]],
+  );
+  await act(b, await ask(a, item.id, b.id), "accept");
+});
+
+test("prêts impossibles : soi-même, compte inconnu, objet indisponible, sans connexion", async () => {
+  const [a, b] = [await member(), await member()];
+  const item = await create(a, { isAvailable: "false" });
+  await ask(a, item.id, undefined, 400);
+  await ask(a, item.id, a.id, 400);
+  await ask(a, item.id, randomUUID(), 404);
+  await ask(b, item.id, undefined, 409);
+  // Une personne tierce ne peut pas désigner quelqu'un d'autre : la demande est toujours pour elle-même.
+  const open = await create(a);
+  await ask(b, open.id, a.id);
+  assert.equal((await loansOf(b))[0].borrowerId, b.id);
+  await act(b, (await loansOf(b))[0].id, "vol", 400);
+  await ask(new Browser(), open.id, undefined, 401);
+  await new Browser().json("GET", "/api/loans", undefined, 401);
+});
