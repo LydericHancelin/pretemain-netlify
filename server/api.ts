@@ -6,6 +6,7 @@ import { imageType, type PhotoStore } from "./photos.js";
 import { createSession, deleteSession, expiredCookie, findSessionUser, readToken, sessionCookie } from "./sessions.js";
 import { deleteAccount, registerUser, verifyCredentials } from "./users.js";
 import * as wardrobes from "./wardrobes.js";
+import * as lending from "./exchanges.js";
 
 export type Services = { db: Db; photos: PhotoStore };
 type User = { id: string; username: string };
@@ -79,6 +80,25 @@ async function route(req: Request, { db, photos }: Services): Promise<Response> 
       return json({ wardrobes: await wardrobes.listWardrobes(db) });
     case "GET sizes":
       return json({ sizes: await wardrobes.listSizes(db) });
+    case "GET exchanges":
+      return json({ exchanges: await lending.listMyExchanges(db, user.id) });
+    case "POST exchanges": {
+      const body = await readJson(req);
+      if (typeof body.itemId !== "string") throw invalid("Objet invalide.");
+      if (body.type !== "loan") throw invalid("Type d’échange invalide.");
+      if (body.recipientId !== undefined && typeof body.recipientId !== "string") throw invalid("Destinataire invalide.");
+      if (body.dueDate !== undefined && typeof body.dueDate !== "string") throw invalid("Date invalide.");
+      if (body.note !== undefined && typeof body.note !== "string") throw invalid("Message invalide.");
+      return json({ exchange: await lending.proposeExchange(db, user.id, { itemId: uuid(body.itemId), type: "loan", recipientId: body.recipientId ? uuid(body.recipientId) : undefined, dueDate: body.dueDate as string | undefined, note: (body.note as string | undefined)?.slice(0, 500) }) }, 201);
+    }
+    case "PATCH exchanges/:id": {
+      const body = await readJson(req);
+      const exchangeId = uuid(id);
+      if (body.action === "accept") return json({ exchange: await lending.acceptExchange(db, user.id, exchangeId) });
+      if (body.action === "decline") return json({ exchange: await lending.declineExchange(db, user.id, exchangeId) });
+      if (body.action === "return") return json({ exchange: await lending.confirmReturn(db, user.id, exchangeId) });
+      throw invalid("Action de prêt invalide.");
+    }
     case "GET items":
       return json(await wardrobes.listItems(db, readFilters(url.searchParams)));
     case "POST items":
