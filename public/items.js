@@ -160,6 +160,40 @@ async function openItem(id, me, refresh) {
     }
     return;
   }
+  if (item.isAvailable) {
+    const proposeButton = document.createElement("button");
+    proposeButton.type = "button";
+    proposeButton.className = "btn";
+    proposeButton.textContent = "Proposer à un membre";
+    proposeButton.addEventListener("click", async () => {
+      try {
+        const { wardrobes } = await api("GET", "wardrobes");
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", "Choisir le destinataire");
+        select.innerHTML = '<option value="">Choisir un membre…</option>';
+        for (const person of wardrobes.filter((entry) => entry.id !== me.id)) {
+          const option = document.createElement("option");
+          option.value = person.id;
+          option.textContent = person.username;
+          select.append(option);
+        }
+        const send = document.createElement("button");
+        send.type = "button";
+        send.className = "btn primary";
+        send.textContent = "Envoyer";
+        send.addEventListener("click", async () => {
+          if (!select.value) return toast("Choisissez un membre.");
+          send.disabled = true;
+          try {
+            await api("POST", "exchanges", { itemId: item.id, type: "loan", recipientId: select.value });
+            closeDialog(); toast("Proposition de prêt envoyée."); refresh();
+          } catch (error) { send.disabled = false; toast(error.message); }
+        });
+        proposeButton.replaceWith(select, send);
+      } catch (error) { toast(error.message); }
+    });
+    dialog.querySelector(".gallery").after(proposeButton);
+  }
   $("[data-edit]", dialog).addEventListener("click", () => editItem(item, refresh));
   $("[data-delete]", dialog).addEventListener("click", () => confirmDelete(item, refresh));
   $("[data-status]", dialog).addEventListener("click", async (event) => {
