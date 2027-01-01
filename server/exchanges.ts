@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { circleMembers, exchanges, items } from "../db/schema.js";
+import { exchanges, items } from "../db/schema.js";
 import {
   AppError,
   isParty,
@@ -24,6 +24,7 @@ export async function proposeExchange(db: Db, actorId: string, input: ProposalIn
   return transaction(db, async (tx) => {
     const item = await lockVisibleItem(tx, actorId, input.itemId);
     if (item.archivedAt || !item.ownerId) throw new AppError("conflict", "Cet objet est archivé.");
+    if (!item.isAvailable) throw new AppError("conflict", "Cet objet n’est pas disponible pour un prêt.");
 
     const recipientId = item.ownerId === actorId ? input.recipientId : actorId;
     if (!recipientId || recipientId === item.ownerId) {
@@ -42,7 +43,6 @@ export async function proposeExchange(db: Db, actorId: string, input: ProposalIn
     if (loan && loan.recipientId !== recipientId) {
       throw new AppError("conflict", "Un objet prêté ne peut être donné qu'à la personne qui l'emprunte.");
     }
-    if (!loan) await assertReachable(tx, item, recipientId);
 
     const [exchange] = await tx
       .insert(exchanges)
@@ -60,25 +60,6 @@ export async function proposeExchange(db: Db, actorId: string, input: ProposalIn
     await recordEvent(tx, `${input.type}_proposed`, item.id, actorId, exchange.id);
     return exchange;
   });
-}
-
-/** Objet partagé : membre de son cercle. Objet privé : au moins un cercle commun avec le propriétaire. */
-async function assertReachable(tx: Db, item: typeof items.$inferSelect, recipientId: string) {
-  const allowed = item.circleId
-    ? eq(circleMembers.circleId, item.circleId)
-    : inArray(
-        circleMembers.circleId,
-        tx
-          .select({ id: circleMembers.circleId })
-          .from(circleMembers)
-          .where(eq(circleMembers.userId, item.ownerId!)),
-      );
-  const [membership] = await tx
-    .select({ circleId: circleMembers.circleId })
-    .from(circleMembers)
-    .where(and(eq(circleMembers.userId, recipientId), allowed))
-    .limit(1);
-  if (!membership) throw new AppError("not_found", "Cette personne n'est pas dans votre cercle.");
 }
 
 /** Verrouille l'objet, puis relit l'échange : l'état vérifié ne peut plus changer avant la fin de la transaction. */
