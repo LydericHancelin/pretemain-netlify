@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/index.js";
-import { exchanges, items } from "../db/schema.js";
+import { exchanges, items, users } from "../db/schema.js";
 import {
   AppError,
   isParty,
@@ -159,5 +160,15 @@ export async function confirmReturn(db: Db, actorId: string, exchangeId: string)
 
 /** Échanges en cours et passés de l'utilisateur, refus compris. */
 export async function listMyExchanges(db: Db, actorId: string) {
-  return db.select().from(exchanges).where(isParty(actorId)).orderBy(desc(exchanges.proposedAt));
+  const owner = alias(users, "exchange_owner");
+  const recipient = alias(users, "exchange_recipient");
+  return db.select({
+    ...exchanges,
+    ownerUsername: owner.username,
+    recipientUsername: recipient.username,
+  }).from(exchanges)
+    .leftJoin(owner, eq(exchanges.ownerId, owner.id))
+    .leftJoin(recipient, eq(exchanges.recipientId, recipient.id))
+    .where(isParty(actorId))
+    .orderBy(desc(exchanges.proposedAt));
 }
