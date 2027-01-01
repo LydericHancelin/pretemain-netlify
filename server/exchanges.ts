@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, getTableColumns } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/index.js";
 import { exchanges, items, users } from "../db/schema.js";
@@ -163,7 +163,7 @@ export async function listMyExchanges(db: Db, actorId: string) {
   const owner = alias(users, "exchange_owner");
   const recipient = alias(users, "exchange_recipient");
   return db.select({
-    ...exchanges,
+    ...getTableColumns(exchanges),
     ownerUsername: owner.username,
     recipientUsername: recipient.username,
   }).from(exchanges)
