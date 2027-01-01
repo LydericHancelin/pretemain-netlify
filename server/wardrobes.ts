@@ -209,6 +209,12 @@ export async function saveItem(
 
 export async function setAvailability(db: Db, actorId: string, itemId: string, isAvailable: boolean) {
   await assertOwner(db, actorId, itemId);
+  if (isAvailable) {
+    const [activeLoan] = await db.select({ id: exchanges.id }).from(exchanges)
+      .where(and(eq(exchanges.itemId, itemId), eq(exchanges.type, "loan"), eq(exchanges.status, "active")))
+      .limit(1);
+    if (activeLoan) throw new AppError("conflict", "Cet objet ne peut pas redevenir disponible avant la confirmation de son retour.");
+  }
   await updateItem(db, actorId, itemId, { isAvailable });
   return getListedItem(db, itemId);
 }
