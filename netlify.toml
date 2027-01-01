@@ -1,6 +1,14 @@
 [build]
-  publish = "."
+  # Seul ce dossier est en ligne : le code source, les tests et les migrations n'y sont pas.
+  publish = "public"
   functions = "netlify/functions"
 
 [functions]
   node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self' https://app.netlify.com"
+    Referrer-Policy = "same-origin"
+    X-Content-Type-Options = "nosniff"
